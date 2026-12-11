@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { formatCalendarDate } from '$lib';
-	let { data } = $props();
+	let { data, form } = $props();
+	let removingId = $state<string | null>(null);
 	let { session, leaderboard, chips } = $derived(data);
 
 	let expandedId = $state<string | null>(null);
@@ -88,6 +89,24 @@
 		</div>
 	{/if}
 
+	{#if form?.message}
+		<div role="alert" class="max-w-5xl mx-auto mb-4 text-nord11">{form.message}</div>
+	{/if}
+	{#if data.user?.admin}
+		<div class="max-w-5xl mx-auto mb-6 bg-nord1 p-4 rounded-lg">
+			<form method="POST" action="?/addSessionPlayer" use:enhance class="flex flex-wrap items-end gap-3">
+				<label class="text-sm text-nord4">Add player
+					<select name="userId" required class="block mt-1 bg-nord0 border border-nord3 text-nord6 p-2 rounded" disabled={data.availablePlayers.length === 0}>
+						<option value="">{data.availablePlayers.length ? 'Select a player' : 'All players added'}</option>
+						{#each data.availablePlayers as player (player.id)}
+							<option value={player.id}>{player.username || player.email}</option>
+						{/each}
+					</select>
+				</label>
+				<button type="submit" disabled={data.availablePlayers.length === 0} class="bg-nord10 hover:bg-nord9 text-nord6 px-4 py-2 rounded disabled:opacity-40">Add player</button>
+			</form>
+		</div>
+	{/if}
 	<div class="bg-nord1 rounded-xl shadow-lg overflow-x-auto max-w-5xl mx-auto">
 		<div class="px-6 py-4 bg-nord2 border-b border-nord3">
 			<h2 class="text-lg font-bold text-nord5">Leaderboard</h2>
@@ -113,6 +132,7 @@
 					<th class="px-6 py-3 text-right text-xs font-medium text-nord4 uppercase tracking-wider"
 						>Profit/Loss</th
 					>
+					{#if data.user?.admin}<th class="px-6 py-3 text-right text-xs font-medium text-nord4 uppercase">Actions</th>{/if}
 				</tr>
 			</thead>
 			<tbody class="bg-nord1 divide-y divide-nord2">
@@ -181,11 +201,27 @@
 								)}{perf.net_dollars >= 0 ? '' : ')'}
 							</span>
 						</td>
+						{#if data.user?.admin}
+							<td class="px-6 py-4 text-right" onclick={(e) => e.stopPropagation()}>
+								{#if removingId === perf.id}
+									<div class="text-sm text-nord4 whitespace-normal min-w-48" role="alert">
+										Remove {perf.expand?.user?.username || 'this player'}? Their buy-ins and ending stack for this session will be deleted.
+										<form method="POST" action="?/removeSessionPlayer" use:enhance class="mt-2 inline">
+											<input type="hidden" name="performanceId" value={perf.id} />
+											<button type="submit" class="text-nord11 font-bold">Confirm removal</button>
+										</form>
+										<button type="button" class="ml-3 text-nord4" onclick={() => removingId = null}>Cancel</button>
+									</div>
+								{:else}
+									<button type="button" class="text-sm text-nord11" onclick={() => removingId = perf.id}>Remove</button>
+								{/if}
+							</td>
+						{/if}
 					</tr>
 
 					{#if expandedId === perf.id && session.active}
 						<tr class="bg-nord2">
-							<td colspan="6" class="px-4 sm:px-8 py-4 sm:py-6">
+							<td colspan={data.user?.admin ? 7 : 6} class="px-4 sm:px-8 py-4 sm:py-6">
 								<div
 									class="max-w-2xl mx-auto bg-nord1 p-4 sm:p-6 rounded-lg shadow-inner border border-nord3"
 								>
@@ -239,7 +275,7 @@
 					{/if}
 				{:else}
 					<tr>
-						<td colspan="6" class="px-6 py-10 text-center text-nord4 italic">
+						<td colspan={data.user?.admin ? 7 : 6} class="px-6 py-10 text-center text-nord4 italic">
 							No performance records for this session.
 						</td>
 					</tr>

@@ -44,7 +44,11 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 			sort: 'denomination'
 		});
 
-		return { session, leaderboard, chips };
+		const users = locals.user?.admin
+			? await locals.pb.collection(Collections.Users).getFullList<UsersResponse>({ sort: 'username' })
+			: [];
+		const playerIds = new Set(performances.map((p) => p.user));
+		return { session, leaderboard, chips, availablePlayers: users.filter((u) => !playerIds.has(u.id)) };
 	} catch (err) {
 		console.error('Fetch Session Detail Error:', err);
 		// Throw the actual error status if available, otherwise default to 500
@@ -55,6 +59,40 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 };
 
 export const actions: Actions = {
+	addSessionPlayer: async ({ locals, params, request }) => {
+		if (!locals.user?.admin) return fail(403, { message: 'Only admins can add players to a session.' });
+		const userId = (await request.formData()).get('userId');
+		if (typeof userId !== 'string' || !userId) return fail(400, { message: 'Select a player to add.' });
+		try {
+			await locals.pb.collection(Collections.Session).getOne(params.id);
+			await locals.pb.collection(Collections.Users).getOne(userId);
+			const existing = await locals.pb.collection(Collections.SessionPerformance).getList(1, 1, {
+				filter: locals.pb.filter('session = {:session} && user = {:user}', { session: params.id, user: userId })
+			});
+			if (existing.items.length) return fail(400, { message: 'That player is already in this session.' });
+			await locals.pb.collection(Collections.SessionPerformance).create({
+				session: params.id, user: userId, buy_in_count: 1, ending_stack: 0
+			});
+			return { success: true };
+		} catch (err) {
+			console.error('Add Session Player Error:', err);
+			return fail(400, { message: 'Failed to add player to session.' });
+		}
+	},
+	removeSessionPlayer: async ({ locals, params, request }) => {
+		if (!locals.user?.admin) return fail(403, { message: 'Only admins can remove players from a session.' });
+		const performanceId = (await request.formData()).get('performanceId');
+		if (typeof performanceId !== 'string' || !performanceId) return fail(400, { message: 'Select a player to remove.' });
+		try {
+			const performance = await locals.pb.collection(Collections.SessionPerformance).getOne<SessionPerformanceResponse>(performanceId);
+			if (performance.session !== params.id) return fail(400, { message: 'Player does not belong to this session.' });
+			await locals.pb.collection(Collections.SessionPerformance).delete(performanceId);
+			return { success: true };
+		} catch (err) {
+			console.error('Remove Session Player Error:', err);
+			return fail(400, { message: 'Failed to remove player from session.' });
+		}
+	},
 	toggleActive: async ({ locals, params }) => {
 		if (!locals.user?.admin) {
 			return fail(403, { message: 'Only admins can change session status.' });
